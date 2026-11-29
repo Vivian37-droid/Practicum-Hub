@@ -76,6 +76,8 @@ describe('interns adding their own clients', () => {
 
   it('lets an intern add a client for themselves with the default frequency', async () => {
     const { admin, calls } = createMockAdmin([
+      { data: null, error: null },
+      { data: null, error: null },
       { data: { id: 80, intern_profile_id: 1 }, error: null },
       { data: { id: 903 }, error: null }
     ]);
@@ -85,7 +87,8 @@ describe('interns adding their own clients', () => {
       intern_profile_id: 99, case_code: 'eg-031', site: 'Stellenbosch Hospital', planned_frequency_weeks: 4
     }, 'POST');
 
-    const insert = calls.find(c => c.table === 'cases').ops.find(op => op[0] === 'insert')[1];
+    const insertCall = calls.find(c => c.table === 'cases' && c.ops.some(op => op[0] === 'insert'));
+    const insert = insertCall.ops.find(op => op[0] === 'insert')[1];
     expect(insert).toMatchObject({ intern_profile_id: 1, case_code: 'EG-031', planned_frequency_weeks: 1 });
   });
 

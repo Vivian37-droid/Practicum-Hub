@@ -18,4 +18,18 @@ describe('authentication entry point', () => {
     expect(headers).not.toContain('challenges.cloudflare.com');
     expect(headers).toContain("frame-src 'none'");
   });
+
+  it('supports password managers and a working pre-login skip link', () => {
+    expect(html).toContain('href="#authMain" class="skip-link" id="skipLink"');
+    expect(html).toContain('autocomplete="username"');
+    expect(html).toContain('autocomplete="current-password"');
+    expect(html.match(/autocomplete="new-password"/g)).toHaveLength(2);
+    expect(app).toContain("$('#skipLink').href = '#content'");
+  });
+
+  it('shows actionable sign-in errors and prevents repeat submissions', () => {
+    expect(app).toContain('friendlyAuthError');
+    expect(app).toContain('Email or password not recognised');
+    expect(app).toContain("button.textContent='Signing in…'");
+  });
 });

@@ -72,4 +72,22 @@ describe('referral code correction', () => {
       referral_code: 'Jane Smith', referral_date: '2026-10-19', status: 'Allocated', priority: 'Routine'
     }, 'POST')).rejects.toThrow(/de-identified code/);
   });
+
+  it('blocks a new referral when its code is already used', async () => {
+    const { admin, calls } = createMockAdmin([
+      { data: { id: 44 }, error: null },
+      { data: null, error: null }
+    ]);
+    getAdminMock.mockReturnValue(admin);
+    await expect(h.referrals(ctxFor('intern'), {}, new URL('https://example.test/api/referrals'), {
+      referral_code: 'EG-024', referral_date: '2026-10-19', status: 'Allocated', priority: 'Routine'
+    }, 'POST')).rejects.toMatchObject({ status: 409 });
+    expect(calls.some(c => c.ops.some(op => op[0] === 'insert'))).toBe(false);
+  });
+
+  it('shows one clear privacy warning when legacy codes remain', () => {
+    const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+    expect(app).toContain('Privacy action required:');
+    expect(app).toContain('codesToReplace');
+  });
 });

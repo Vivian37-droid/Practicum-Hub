@@ -40,6 +40,8 @@ describe('referral updates', () => {
   it('automatically accepts a referral an intern creates for themselves', async () => {
     const saved = { id: 15, intern_profile_id: 1, referral_code: 'EG-025', status: 'Allocated', accepted_at: '2026-09-21T12:00:00.000Z' };
     const { admin, calls } = createMockAdmin([
+      { data: null, error: null },
+      { data: null, error: null },
       { data: saved, error: null },
       { data: { id: 89 }, error: null }
     ]);
@@ -61,7 +63,8 @@ describe('referral updates', () => {
   it('leaves a supervisor-allocated referral awaiting acceptance', async () => {
     const saved = { id: 16, intern_profile_id: 1, referral_code: 'EG-026', status: 'Allocated', accepted_at: null };
     const { admin, calls } = createMockAdmin([
-      { data: { id: 1 }, error: null },
+      { data: null, error: null },
+      { data: null, error: null },
       { data: saved, error: null },
       { data: { id: 90 }, error: null }
     ]);

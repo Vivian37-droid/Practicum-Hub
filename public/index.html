@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<a href="#content" class="skip-link">Skip to main content</a>
+<a href="#authMain" class="skip-link" id="skipLink">Skip to main content</a>
 <div id="toast" role="status" aria-live="polite"></div>
 <section id="auth" role="main">
   <div class="auth-wrap">
@@ -18,20 +18,20 @@
     <p>One secure workspace for referrals, supervision, requirements, placement activity and the practicum handbook.</p>
     <div class="trust-note"><b>Privacy by design</b><span>Use de-identified case and referral codes only.</span></div>
   </div>
-  <div class="auth-card">
+  <div class="auth-card" id="authMain" tabindex="-1">
     <div class="brandline"><div class="brand">RC</div><div><b>Practicum Hub</b><small>Registered Counsellor Programme</small></div></div>
     <h2>Welcome back</h2>
     <p>Sign in with the account linked to your invitation.</p>
     <form id="login">
-      <label>Email<input id="email" type="email" required></label>
-      <label>Password<input id="password" type="password" required></label>
+      <label>Email<input id="email" type="email" autocomplete="username" inputmode="email" required></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
       <button>Sign in</button>
       <button id="forgotPassword" type="button" class="btn">Forgot password?</button>
     </form>
     <form id="setPassword" class="hidden">
       <p id="setPasswordMessage"><b>Finish setting up your account</b><br>Create a password to accept your invitation.</p>
-      <label>New password<input id="newPassword" type="password" minlength="8" required></label>
-      <label>Confirm password<input id="confirmPassword" type="password" minlength="8" required></label>
+      <label>New password<input id="newPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Confirm password<input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" required></label>
       <button>Save password and continue</button>
     </form>
     <div id="authErr" class="notice danger hidden"></div>

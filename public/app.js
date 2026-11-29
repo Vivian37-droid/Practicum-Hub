@@ -294,6 +294,7 @@ async function api(path, options = {}) {
 function shell() {
   const { profile, role } = S.session;
   $('#auth').classList.add('hidden'); $('#app').classList.remove('hidden');
+  $('#skipLink').href = '#content';
   $('#me').innerHTML = `<b>${esc(profile.display_name)}</b><br>${roleName(role)}`;
   $('#role').textContent = roleName(role);
   const labels = NAV_LABELS[role] || {};
@@ -606,7 +607,7 @@ async function interns() {
     adminDelete('interns', b.dataset.delIntern, `placement for ${b.dataset.delName}`, () => go('interns'), {
       confirmLabel: 'Deactivate',
       title: `Deactivate the placement for ${esc(b.dataset.delName)}?`,
-      message: `${esc(b.dataset.delName)} will no longer be able to sign in or appear in active lists. Their cases, hours, supervision and report history are kept and stay visible to programme staff — you can reactivate this placement from this screen at any time.`,
+      message: `${esc(b.dataset.delName)} will no longer be able to sign in or appear in active lists. Before continuing, confirm that open referrals and cases have been handed over, outstanding reports reviewed, and final hours checked. Their history is kept and stays visible to programme staff — you can reactivate this placement at any time.`,
       doneLabel: `${b.dataset.delName}’s placement deactivated`,
       reason: { required: true, label: 'Reason for deactivating' }
     });
@@ -736,6 +737,7 @@ async function referrals() {
   const statuses = [...new Set(data.map(x => x.status).filter(Boolean))].sort();
   const internNames = own ? [] : [...new Set(data.map(x => x.intern_name).filter(Boolean))].sort();
   const filters = { q: '', status: '', site: '', intern: '', overdueOnly: false, sort: 'next_action_asc' };
+  const codesToReplace = data.filter(x => needsNewCode(x.referral_code)).length;
 
   const rowHtml = x => {
     const daysOverdue = referralDaysOverdue(x);
@@ -775,6 +777,7 @@ async function referrals() {
   const open = data.filter(x => !String(x.status).startsWith('Closed')).length;
   const overdue = data.filter(x => referralDaysOverdue(x) > 0).length;
   $('#content').innerHTML = `<div class="hero"><small>De-identified workflow</small><h2>${own ? 'Track the referrals allocated to you.' : 'See what happened after each referral was allocated.'}</h2><p>Record contact progress, booking, intake and closure so referrals do not disappear from view.</p><div class="actions"><button id="addReferral" class="btn">Add referral</button></div></div>
+    ${codesToReplace ? `<div class="notice danger"><b>Privacy action required:</b> ${codesToReplace} referral code${codesToReplace === 1 ? '' : 's'} may contain identifying text. Replace ${codesToReplace === 1 ? 'it' : 'them'} with de-identified codes before continuing case work.</div>` : ''}
     <div class="grid metrics">${metric('Open referrals', open)}${metric('Overdue next actions', overdue)}${metric('Total tracked', data.length)}${metric('Awaiting feedback', data.filter(x => x.status === 'Awaiting feedback').length)}</div>
     <div class="section"><div><h3>${own ? 'My referral list' : S.intern ? esc(S.intern.display_name) + ' · referrals' : 'All intern referrals'}</h3><p>Status and a short operational update are visible to the intern and supervisor.</p></div></div>
     <div class="card" style="margin-bottom:14px"><div class="formgrid">
@@ -1411,6 +1414,14 @@ function authMessage(message, kind='danger'){
   el.textContent=message;
 }
 function authError(message){authMessage(message,'danger');}
+function friendlyAuthError(error){
+  const message=String(error?.message||error||'').toLowerCase();
+  if(message.includes('invalid login credentials')) return 'Email or password not recognised. Check the email linked to your invitation, or select “Forgot password?”.';
+  if(message.includes('email not confirmed')) return 'Your invitation has not been completed. Open the latest invitation email, or ask the programme lead to resend it.';
+  if(message.includes('failed to fetch')||message.includes('network')) return 'The Hub could not reach the sign-in service. Check your connection and try again.';
+  if(message.includes('rate limit')||message.includes('too many')) return 'Too many sign-in attempts. Wait a few minutes, then try again or reset your password.';
+  return 'Sign-in could not be completed. Try again or use “Forgot password?”. If it continues, contact the programme lead.';
+}
 function showPasswordSetup(type){pendingAuthType=type;$('#login').classList.add('hidden');$('#setPassword').classList.remove('hidden');$('#setPasswordMessage').innerHTML=type==='recovery'?'<b>Choose a new password</b><br>Enter and confirm your new password.':'<b>Finish setting up your account</b><br>Create a password to accept your invitation.';}
 async function finishLogin(){
   const b=await api('bootstrap');
@@ -1454,7 +1465,7 @@ async function init(){
   }catch(e){ if(!allowed) authError(e.message||'Sign-in could not be completed.'); }
 }
 
-$('#login').onsubmit=async e=>{e.preventDefault();try{const {error}=await S.supabase.auth.signInWithPassword({email:$('#email').value,password:$('#password').value});if(error)throw error;await finishLogin();}catch(x){authError(x.message);}};
+$('#login').onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('button[type="submit"],button:not([type])');button.disabled=true;const oldLabel=button.textContent;button.textContent='Signing in…';try{const {error}=await S.supabase.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#password').value});if(error)throw error;await finishLogin();}catch(x){authError(friendlyAuthError(x));button.disabled=false;button.textContent=oldLabel;}};
 $('#forgotPassword').onclick=async()=>{
   const email=$('#email').value.trim();
   if(!email){authError('Enter your email address first, then select “Forgot password?”.');$('#email').focus();return;}

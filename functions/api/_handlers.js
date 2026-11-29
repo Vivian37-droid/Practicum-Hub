@@ -930,6 +930,7 @@ export async function cases(ctx, env, url, body, method) {
     requireRole(ctx, ['programme_lead', 'supervisor', 'intern']);
     await assertInternAccess(ctx, id, env);
     const caseCode = codeValue(body.case_code, 'Case code');
+    await ensureCodeAvailable(admin, id, caseCode, 'case');
     const site = limited(body.site, 120, 'Site', true);
     const category = limited(body.presenting_category, 120, 'Presenting category');
     const status = body.status || 'Allocated';
@@ -978,6 +979,18 @@ async function caseForEncounter(admin, caseId) {
   const { data, error } = await admin.from('cases').select('*').eq('id', caseId).maybeSingle();
   if (error) throw new HttpError(500, error.message);
   return data;
+}
+
+async function ensureCodeAvailable(admin, internId, code, source) {
+  const [caseResult, referralResult] = await Promise.all([
+    admin.from('cases').select('id').eq('intern_profile_id', internId).eq('case_code', code).maybeSingle(),
+    admin.from('referrals').select('id').eq('intern_profile_id', internId).eq('referral_code', code).maybeSingle()
+  ]);
+  if (caseResult.error) throw new HttpError(500, caseResult.error.message);
+  if (referralResult.error) throw new HttpError(500, referralResult.error.message);
+  if (caseResult.data || referralResult.data) {
+    throw new HttpError(409, `This code is already used for another ${source === 'case' ? 'case or referral' : 'referral or case'}. Use a different de-identified code.`);
+  }
 }
 
 // Recording a session straight from a referral. A referral only gets a case
@@ -1524,6 +1537,8 @@ export async function referrals(ctx, env, url, body, method) {
   }
   if (method === 'POST') {
     await assertInternAccess(ctx, id, env);
+    const referralCode = codeValue(body.referral_code, 'Referral code');
+    await ensureCodeAvailable(admin, id, referralCode, 'referral');
     const status = body.status || 'Allocated';
     const priority = body.priority || 'Routine';
     if (!REFERRAL_STATUSES.has(status) || !REFERRAL_PRIORITIES.has(priority)) throw new HttpError(400, 'Invalid referral status or priority');
@@ -1531,7 +1546,7 @@ export async function referrals(ctx, env, url, body, method) {
     const selfAllocated = ctx.role === 'intern' && id === ctx.profile.id;
     const row = unwrap(await admin.from('referrals').insert({
       intern_profile_id: id,
-      referral_code: codeValue(body.referral_code, 'Referral code'),
+      referral_code: referralCode,
       referral_date: dateValue(body.referral_date, 'Referral date'),
       referral_source: limited(body.referral_source, 100, 'Referral source'),
       site: limited(body.site, 120, 'Site'),
