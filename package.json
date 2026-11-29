@@ -6,13 +6,15 @@
   "description": "Registered Counsellor practicum management hub — Cloudflare Pages + Supabase rebuild.",
   "scripts": {
     "dev": "wrangler pages dev public --compatibility-date=2026-09-01 --compatibility-flags=nodejs_compat",
-    "deploy": "wrangler pages deploy public --compatibility-date=2026-09-01 --compatibility-flags=nodejs_compat",
+    "build": "esbuild public/app.js --bundle --format=esm --minify --outfile=public/app.bundle.js",
+    "deploy": "npm run build && wrangler pages deploy public --compatibility-date=2026-09-01 --compatibility-flags=nodejs_compat",
     "test": "vitest run"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.116.0"
+    "@supabase/supabase-js": "2.116.0"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "wrangler": "^4.147.0",
     "vitest": "^5.0.3"
   }

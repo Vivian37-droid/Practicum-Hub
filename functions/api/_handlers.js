@@ -64,6 +64,9 @@ const ACTIVITY_SERVICE_TYPES = new Set([
   'Ethical / professional activity',
   'Other professional activity'
 ]);
+// Migration 0021 adds defence-in-depth database uniqueness. Keep production
+// at 20 until that migration is applied through an authorised Supabase
+// connection; application-level duplicate protection remains active.
 const REQUIRED_SCHEMA_VERSION = 20;
 
 export async function systemHealth(ctx, env) {
@@ -668,6 +671,23 @@ async function buildQueue(env, ctx, interns, supervisorId) {
   return items.slice(0, 30);
 }
 
+async function placementClosureBlockers(admin, internId) {
+  const checks = [
+    ['open referral', admin.from('referrals').select('id').eq('intern_profile_id', internId).not('status', 'like', 'Closed%').neq('status', 'Reallocated').limit(1)],
+    ['active case', admin.from('cases').select('id').eq('intern_profile_id', internId).not('status', 'in', '(Exited)').limit(1)],
+    ['unreviewed monthly report', admin.from('monthly_reports').select('id').eq('intern_profile_id', internId).in('status', ['Draft', 'Submitted']).limit(1)],
+    ['open supervision item', admin.from('supervision_items').select('id').eq('intern_profile_id', internId).eq('status', 'Open').limit(1)],
+    ['incomplete placement milestone', admin.from('placement_milestones').select('id').eq('intern_profile_id', internId).not('status', 'in', '(Complete,Not applicable)').limit(1)]
+  ];
+  const blockers = [];
+  for (const [label, query] of checks) {
+    const { data, error } = await query;
+    if (error && !missingOptionalTable(error, 'placement_milestones')) throw new HttpError(500, error.message);
+    if (!error && data?.length) blockers.push(label);
+  }
+  return blockers;
+}
+
 export async function interns(ctx, env, url, body, method) {
   requireRole(ctx, ['programme_lead', 'supervisor']);
   const admin = getAdmin(env);
@@ -689,6 +709,10 @@ export async function interns(ctx, env, url, body, method) {
     if (!row) throw new HttpError(404, 'Intern not found');
     if (row.active === false) throw new HttpError(400, 'This placement is already deactivated');
     const reason = limited(body.reason, 500, 'Reason', true);
+    const blockers = await placementClosureBlockers(admin, internId);
+    if (blockers.length) {
+      throw new HttpError(409, `Placement cannot be deactivated yet. Resolve: ${blockers.join(', ')}.`);
+    }
     const { error: updErr } = await admin.from('profiles').update({ active: false }).eq('id', internId);
     if (updErr) throw new HttpError(500, updErr.message);
     await audit(ctx, env, 'deactivate', 'intern', internId, { display_name: row.display_name, email: row.email }, internId, reason);
@@ -782,6 +806,25 @@ export async function interns(ctx, env, url, body, method) {
     if (inviteErr) throw new HttpError(500, inviteErr.message);
     await audit(ctx, env, 'resend_invite', 'intern', internId, { email: row.email }, internId);
     return { ok: true, resent_id: internId };
+  }
+  if (method === 'PATCH' && body.action === 'send_password_reset') {
+    requireRole(ctx, ['programme_lead']);
+    const internId = Number(body.id || 0);
+    if (!internId) throw new HttpError(400, 'Intern id is required');
+    const { data: row, error } = await admin.from('profiles').select('id, display_name, email, identity_user_id, active').eq('id', internId).maybeSingle();
+    if (error) throw new HttpError(500, error.message);
+    if (!row) throw new HttpError(404, 'Intern not found');
+    if (row.active === false) throw new HttpError(400, 'Reactivate the placement before sending a password reset.');
+    if (!row.identity_user_id) throw new HttpError(400, 'This account has not accepted an invitation yet. Resend the invitation instead.');
+    const { data: authLookup, error: authErr } = await admin.auth.admin.getUserById(row.identity_user_id);
+    if (authErr) throw new HttpError(500, authErr.message);
+    if (!authLookup?.user?.confirmed_at) throw new HttpError(400, 'This account has not accepted an invitation yet. Resend the invitation instead.');
+    const { error: resetErr } = await admin.auth.resetPasswordForEmail(row.email, {
+      redirectTo: env.PUBLIC_SITE_URL ? `${env.PUBLIC_SITE_URL}/` : undefined
+    });
+    if (resetErr) throw new HttpError(500, resetErr.message);
+    await audit(ctx, env, 'send_password_reset', 'intern', internId, { email: row.email }, internId);
+    return { ok: true, reset_sent_id: internId };
   }
   if (method === 'GET') {
     const supervisorId = ctx.role === 'supervisor' ? ctx.user.id : null;

@@ -45,7 +45,7 @@ export function createMockAdmin(queue = []) {
   const admin = {
     from: vi.fn(builder),
     rpc: vi.fn((name, args) => Promise.resolve(resolveNext({ rpc: name, args }))),
-    auth: { getUser: vi.fn(), admin: { deleteUser: vi.fn(), inviteUserByEmail: vi.fn(), getUserById: vi.fn() } }
+    auth: { getUser: vi.fn(), resetPasswordForEmail: vi.fn(), admin: { deleteUser: vi.fn(), inviteUserByEmail: vi.fn(), getUserById: vi.fn() } }
   };
   return { admin, calls };
 }

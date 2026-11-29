@@ -68,6 +68,33 @@ describe('interns(): resend-invite safeguards', () => {
   });
 });
 
+describe('interns(): password-reset diagnostics', () => {
+  it('sends and audits a reset only for an active confirmed account', async () => {
+    const { admin, calls } = createMockAdmin([
+      { data: { id: 8, display_name: 'Confirmed Intern', email: 'confirmed@example.test', identity_user_id: 'auth-uid-8', active: true }, error: null },
+      { data: { id: 302 }, error: null }
+    ]);
+    admin.auth.admin.getUserById.mockResolvedValue({ data: { user: { confirmed_at: '2026-01-01T00:00:00Z' } }, error: null });
+    admin.auth.resetPasswordForEmail.mockResolvedValue({ error: null });
+    getAdminMock.mockReturnValue(admin);
+    const result = await h.interns(ctxFor('programme_lead'), { PUBLIC_SITE_URL: 'https://hub.example.test' }, fakeUrl(), { id: 8, action: 'send_password_reset' }, 'PATCH');
+    expect(result).toEqual({ ok: true, reset_sent_id: 8 });
+    expect(admin.auth.resetPasswordForEmail).toHaveBeenCalledWith('confirmed@example.test', { redirectTo: 'https://hub.example.test/' });
+    expect(auditInsertPayload(calls).action).toBe('send_password_reset');
+  });
+
+  it('directs an unconfirmed account back to the invitation flow', async () => {
+    const { admin } = createMockAdmin([
+      { data: { id: 9, display_name: 'Pending Intern', email: 'pending@example.test', identity_user_id: 'auth-uid-9', active: true }, error: null }
+    ]);
+    admin.auth.admin.getUserById.mockResolvedValue({ data: { user: { confirmed_at: null } }, error: null });
+    getAdminMock.mockReturnValue(admin);
+    await expect(h.interns(ctxFor('programme_lead'), {}, fakeUrl(), { id: 9, action: 'send_password_reset' }, 'PATCH'))
+      .rejects.toMatchObject({ status: 400 });
+    expect(admin.auth.resetPasswordForEmail).not.toHaveBeenCalled();
+  });
+});
+
 describe('requirements(): "not viable at current pace" cap', () => {
   function progressData({ target, encounterMinutes, recentMinutes }) {
     return {

@@ -36,6 +36,11 @@ describe('deleting a referral', () => {
     const row = { id: 5, display_name: 'Erin George', email: 'erin@example.test', active: true };
     const { admin, calls } = createMockAdmin([
       { data: row, error: null },     // select profile
+      { data: [], error: null },       // no open referrals
+      { data: [], error: null },       // no active cases
+      { data: [], error: null },       // no unreviewed reports
+      { data: [], error: null },       // no open supervision
+      { data: [], error: null },       // no incomplete milestones
       { error: null },                 // update active=false
       { data: { id: 42 }, error: null } // audit_log insert
     ]);
@@ -50,6 +55,22 @@ describe('deleting a referral', () => {
     expect(audit.detail).toEqual({ display_name: 'Erin George', email: 'erin@example.test' });
     // No admin.auth.admin.deleteUser call — the account is preserved, only blocked via context()'s active check.
     expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('blocks placement closure while operational work remains unresolved', async () => {
+    const row = { id: 5, display_name: 'Erin George', email: 'erin@example.test', active: true };
+    const { admin, calls } = createMockAdmin([
+      { data: row, error: null },
+      { data: [{ id: 9 }], error: null },
+      { data: [], error: null },
+      { data: [], error: null },
+      { data: [], error: null },
+      { data: [], error: null }
+    ]);
+    getAdminMock.mockReturnValue(admin);
+    await expect(h.interns(ctxFor('programme_lead'), {}, fakeUrl('?id=5'), { reason: 'Placement complete' }, 'DELETE'))
+      .rejects.toMatchObject({ status: 409 });
+    expect(calls.some(c => c.table === 'profiles' && c.ops.some(op => op[0] === 'update'))).toBe(false);
   });
 
   it('requires a reason to deactivate an intern', async () => {

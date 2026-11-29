@@ -48,11 +48,11 @@ Existing interns already have months of completed work. Re-entering historical a
 3. **The Practicum Assistant is grounded, not generative AI.**
    This is deliberate for the pilot. A true LLM layer would need an approved model/provider, privacy rules, prompt boundaries and cost/governance decisions.
 
-4. **Intern invitation is still a two-step onboarding process.**
-   The placement profile is created in the Hub and the same email is then invited through Netlify Identity. A later administrative function can combine those steps.
+4. **Intern invitation is integrated.**
+   Creating a new placement sends the Supabase invitation automatically. Programme leads can see invitation status and last sign-in, resend a pending invitation, or send a password-reset link to a confirmed account.
 
-5. **Automated reminders are not yet enabled.**
-   The data model can support alerts for report deadlines, hour shortfalls, overdue referral stages and supervision preparation, but notifications should be added once the core workflow is in real use.
+5. **In-app reminders are enabled; outbound notifications are not.**
+   The supervisor queue highlights overdue referrals, stale cases, reports awaiting review, due milestones and open supervision. Email/SMS notifications require a separately approved delivery service and governance decision.
 
 ## Recommended pilot sequence
 

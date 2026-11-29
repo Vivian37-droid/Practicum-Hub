@@ -1,0 +1,13 @@
+{
+  "name": "Stellenbosch RC Practicum Hub",
+  "short_name": "Practicum Hub",
+  "description": "Secure practicum, supervision and learning workspace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f7fa",
+  "theme_color": "#12334d",
+  "icons": [
+    { "src": "/practicum-hub-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

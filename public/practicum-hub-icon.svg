@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="RC Practicum Hub">
+  <rect width="512" height="512" rx="112" fill="#12334d"/>
+  <circle cx="390" cy="122" r="72" fill="#0e8c72"/>
+  <path d="M118 130h142c78 0 126 39 126 107 0 45-24 78-67 96l83 99h-94l-69-85h-39v85h-82V130zm82 68v83h55c31 0 48-14 48-42 0-27-17-41-48-41h-55z" fill="#fff"/>
+</svg>

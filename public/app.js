@@ -1,3 +1,5 @@
+import { createClient } from '@supabase/supabase-js';
+
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>'"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
@@ -583,7 +585,7 @@ async function interns() {
     const s = x.requirement_summary || {};
     const attention = s.at_risk_components ? 'Target at risk' : s.watch_components ? 'Watch' : 'On track';
     const invite = x.invite || { status: 'Unknown', invited_at: null, last_sign_in_at: null };
-    const accountCell = `<span class="tag ${inviteTagClass(invite.status)}">${esc(invite.status)}</span>${invite.invited_at ? `<br><small class="muted">Invited ${esc(new Date(invite.invited_at).toLocaleDateString())}</small>` : ''}<br><small class="muted">${invite.last_sign_in_at ? 'Last login ' + esc(new Date(invite.last_sign_in_at).toLocaleDateString()) : 'Never signed in'}</small>${isAdmin && invite.status !== 'Active' ? `<br><button type="button" class="btn small" data-resend-invite="${x.id}" data-name="${esc(x.display_name)}">Resend invitation</button>` : ''}`;
+    const accountCell = `<span class="tag ${inviteTagClass(invite.status)}">${esc(invite.status)}</span>${invite.invited_at ? `<br><small class="muted">Invited ${esc(new Date(invite.invited_at).toLocaleDateString())}</small>` : ''}<br><small class="muted">${invite.last_sign_in_at ? 'Last login ' + esc(new Date(invite.last_sign_in_at).toLocaleDateString()) : 'Never signed in'}</small>${isAdmin && invite.status !== 'Active' ? `<br><button type="button" class="btn small" data-resend-invite="${x.id}" data-name="${esc(x.display_name)}">Resend invitation</button>` : ''}${isAdmin && invite.status === 'Active' && x.active !== false ? `<br><button type="button" class="btn small" data-password-reset="${x.id}" data-name="${esc(x.display_name)}">Send password reset</button>` : ''}`;
     // Deactivate is deliberately styled as a low-key text action, not a
     // solid red button — Prompt 8: "make destructive administration less
     // visually prominent." The confirmation dialog (adminDelete/confirmModal)
@@ -600,6 +602,13 @@ async function interns() {
       try { await api('interns', { method: 'PATCH', body: JSON.stringify({ id: b.dataset.resendInvite, action: 'resend_invite' }) }); closeModal(); toast(`Invitation resent to ${b.dataset.name}`); go('interns'); }
       catch (x) { closeModal(); toast(x.message); }
     }, { confirmLabel: 'Resend invitation', danger: false });
+  }));
+  $$('[data-password-reset]').forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation();
+    confirmModal(`Send a password-reset email to ${esc(b.dataset.name)}?`, 'The secure link will expire according to the Supabase authentication settings. No password is visible to programme staff.', async () => {
+      try { await api('interns', { method: 'PATCH', body: JSON.stringify({ id: b.dataset.passwordReset, action: 'send_password_reset' }) }); closeModal(); toast(`Password-reset email sent to ${b.dataset.name}`); }
+      catch (x) { closeModal(); toast(x.message); }
+    }, { confirmLabel: 'Send password reset', danger: false });
   }));
   $('#addIntern')?.addEventListener('click', () => { modal('Add intern', `<form id="fIntern" class="formgrid"><div class="field"><label>Name<input name="display_name" required></label></div><div class="field"><label>Email<input name="email" type="email" required></label></div><div class="field"><label>Institution<select name="institution"><option>SACAP</option><option>Cornerstone Institute</option><option>Other</option></select></label></div><div class="field"><label>Default counselling session length (min)<input name="default_session_minutes" type="number" min="15" max="240" value="60"></label></div><div class="field"><label>Placement start<input name="placement_start" type="date"></label></div><div class="field"><label>Placement end<input name="placement_end" type="date"></label></div><div class="full"><button class="btn primary">Create placement</button></div></form>`); });
   $$('[data-del-intern]').forEach(b => b.addEventListener('click', e => {
@@ -1445,7 +1454,6 @@ async function init(){
   if(allowed){$('#preview').classList.remove('hidden');$$('[data-preview]').forEach(b=>b.onclick=()=>preview(b.dataset.preview));}
   if(['programme_lead','intern','management'].includes(pr))return preview(pr);
   try{
-    const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
     if(!window.__SUPABASE_URL__ || window.__SUPABASE_URL__.includes('YOUR-PROJECT-REF')) throw Error('Supabase is not configured yet (see public/config.js).');
     S.supabase=createClient(window.__SUPABASE_URL__, window.__SUPABASE_ANON_KEY__);
     const hashParams=new URLSearchParams(location.hash.replace(/^#/,''));
@@ -1486,3 +1494,4 @@ $('#modalClose').onclick=closeModal; $('#modal').onclick=e=>{if(e.target.id==='m
 $('#emergency').onclick=openEmergency; $('#emClose').onclick=closeEmergency; $('#em').onclick=e=>{if(e.target.id==='em')closeEmergency();};
 $('#quickHelp').onclick=()=>{S.assistantSeed='';go('assistant');};
 init();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('/service-worker.js').catch(() => {});

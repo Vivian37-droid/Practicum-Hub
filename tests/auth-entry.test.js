@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 const headers = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
+const serviceWorker = readFileSync(new URL('../public/service-worker.js', import.meta.url), 'utf8');
 
 describe('authentication entry point', () => {
   it('uses one Supabase sign-in handler without a stale CAPTCHA gate', () => {
@@ -31,5 +32,12 @@ describe('authentication entry point', () => {
     expect(app).toContain('friendlyAuthError');
     expect(app).toContain('Email or password not recognised');
     expect(app).toContain("button.textContent='Signing in…'");
+  });
+
+  it('is installable without caching clinical API data', () => {
+    expect(html).toContain('rel="manifest"');
+    expect(app).toContain("navigator.serviceWorker.register('/service-worker.js')");
+    expect(serviceWorker).toContain("url.pathname.startsWith('/api/')");
+    expect(serviceWorker).not.toMatch(/caches\.put\([^\n]*api/);
   });
 });

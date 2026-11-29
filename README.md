@@ -133,21 +133,13 @@ import script.
   schedule and milestones together; and a read-only intern preview shows
   the intern-facing placement summary without granting intern permissions.
 
-## Architecture note: why `postgres` + Supabase Auth, not RLS + supabase-js everywhere
+## Architecture note
 
-The Pages Function (`functions/api/[[path]].js` → `_handlers.js`) connects
-directly to Postgres with the `postgres` npm package (which has native
-Cloudflare Workers TCP-socket support) using the `service_role`/pooler
-connection string, and does its own authorization in JS — replicating the
-old Netlify Function's `db.pool.query()` + in-JS role checks almost line for
-line. This was a deliberate choice over rewriting the business logic (the
-pace/projection/caseload math in `requirementProgress()`) against the
-supabase-js query builder or as SQL functions: the math is intricate and the
-risk of a subtle translation bug was judged higher than the benefit of a
-"more idiomatic Supabase" architecture. Row Level Security is still enabled
-on every table as defense-in-depth (see the migration file), so the
-browser's `anon` key — used only for Supabase Auth (`supabase-js` on the
-frontend) — cannot reach any table directly.
+The browser uses Supabase only for authentication. Application data goes to
+the Cloudflare Pages Function (`functions/api/[[path]].js` → `_handlers.js`),
+which validates the authenticated user and role before using the server-only
+Supabase service client. Row Level Security remains enabled as defence in
+depth, so the browser's public key cannot query application tables directly.
 
 If this is ever revisited, the natural next step is converting
 `requirementProgress()` into a Postgres function (`supabase/migrations/
@@ -160,10 +152,11 @@ scale this is launching at.
 
 1. ✅ Supabase project + Cloudflare Pages project on the work account.
 2. ✅ Schema migration (`0001_init.sql`) — apply before anything else.
-3. ⬜ Export real pilot data from the old Netlify DB and import (see above).
+3. ⬜ Confirm production data completeness against the final pilot records.
 4. ✅ Frontend ported.
 5. ✅ Netlify Identity → Supabase Auth.
 6. ✅ Auto-invite on intern creation.
-7. ⬜ Point your domain at the Cloudflare Pages project.
-8. ⬜ Keep the old Netlify site live until this one is verified end-to-end
-   with a real login, then decommission it.
+7. ⬜ Add an approved custom domain if programme governance requires one.
+8. ✅ Retired Netlify source removed after Cloudflare production verification.
+
+See `OPERATIONS.md` for account ownership, backup, restore and release checks.
