@@ -35,7 +35,7 @@ describe('whole-placement oversight', () => {
   });
 
   it('surfaces the overview, read-only intern preview and supervision agenda', () => {
-    expect(app).toContain("overview: 'Intern overview'");
+    expect(app).toContain("interns: 'Students'");
     expect(app).toContain('Read-only intern preview:');
     expect(app).toContain('Suggested supervision agenda');
     expect(app).toContain('Referral saved · available in Case Workflow');

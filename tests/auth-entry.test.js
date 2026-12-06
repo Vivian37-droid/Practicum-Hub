@@ -24,7 +24,7 @@ describe('authentication entry point', () => {
     expect(html).toContain('href="#authMain" class="skip-link" id="skipLink"');
     expect(html).toContain('autocomplete="username"');
     expect(html).toContain('autocomplete="current-password"');
-    expect(html.match(/autocomplete="new-password"/g)).toHaveLength(2);
+    expect(html.match(/autocomplete="new-password"/g)).toHaveLength(3);
     expect(app).toContain("$('#skipLink').href = '#content'");
   });
 

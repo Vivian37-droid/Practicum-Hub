@@ -31,7 +31,7 @@ export async function context(request, env) {
   // intern role unless their email is in the programme-lead allowlist.
   const { data: existingProfile, error: profileError } = await admin
     .from('profiles')
-    .select('role, active')
+    .select('role, active, approval_status')
     .eq('identity_user_id', user.id)
     .maybeSingle();
   if (profileError) throw new HttpError(500, profileError.message);
@@ -54,6 +54,13 @@ export async function context(request, env) {
   // session otherwise.
   if (role === 'intern' && profile.active === false) {
     throw new HttpError(403, 'This placement has been deactivated. Contact your programme lead.');
+  }
+  const approvalStatus = existingProfile?.approval_status || profile.approval_status;
+  if (role === 'intern' && approvalStatus === 'pending') {
+    throw new HttpError(403, 'Your account is waiting for supervisor approval.');
+  }
+  if (role === 'intern' && approvalStatus === 'rejected') {
+    throw new HttpError(403, 'This account has not been approved for the practicum.');
   }
 
   return { user, profile, role };

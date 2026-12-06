@@ -8,11 +8,11 @@ const h = await import('../functions/api/_handlers.js');
 describe('schema health', () => {
   it('reports the current migration version', async () => {
     const { admin } = createNamedMockAdmin({
-      tables: { app_schema_version: { data: { version: 20, applied_at: '2026-10-04T00:00:00Z' }, error: null } },
+      tables: { app_schema_version: { data: { version: 24, applied_at: '2026-12-06T00:00:00Z' }, error: null } },
       rpcs: { app_schema_health: { data: { ok: true, missing: [] }, error: null } }
     });
     getAdminMock.mockReturnValue(admin);
-    await expect(h.systemHealth(ctxFor('programme_lead'), {})).resolves.toMatchObject({ status: 'ok', required_version: 20, detected_version: 20, missing: [] });
+    await expect(h.systemHealth(ctxFor('programme_lead'), {})).resolves.toMatchObject({ status: 'ok', required_version: 24, detected_version: 24, missing: [] });
   });
 
   it('warns when the version table is missing', async () => {

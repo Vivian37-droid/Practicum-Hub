@@ -67,7 +67,7 @@ const ACTIVITY_SERVICE_TYPES = new Set([
 // Migration 0021 adds defence-in-depth database uniqueness. Keep production
 // at 20 until that migration is applied through an authorised Supabase
 // connection; application-level duplicate protection remains active.
-const REQUIRED_SCHEMA_VERSION = 20;
+const REQUIRED_SCHEMA_VERSION = 24;
 
 export async function systemHealth(ctx, env) {
   requireRole(ctx, ['programme_lead']);
@@ -731,6 +731,18 @@ export async function interns(ctx, env, url, body, method) {
     await audit(ctx, env, 'reactivate', 'intern', internId, { display_name: row.display_name }, internId);
     return { ok: true, reactivated_id: internId };
   }
+  if (method === 'PATCH' && ['approve','reject'].includes(body.action)) {
+    requireRole(ctx, ['programme_lead']);
+    const internId=Number(body.id||0);
+    const approvalStatus=body.action==='approve'?'approved':'rejected';
+    const row=unwrap(await admin.from('profiles').update({approval_status:approvalStatus}).eq('id',internId).eq('role','intern').select().single());
+    if (approvalStatus==='approved') {
+      const {error}=await admin.rpc('seed_sacap_programme',{p_intern_id:internId});
+      if (error) throw new HttpError(500,error.message);
+    }
+    await audit(ctx,env,body.action,'intern',internId,{approval_status:approvalStatus},internId);
+    return row;
+  }
   if (method === 'PATCH' && body.action === 'purge_test_intern') {
     requireRole(ctx, ['programme_lead']);
     const internId = Number(body.id || 0);
@@ -854,8 +866,8 @@ export async function interns(ctx, env, url, body, method) {
   const email = cleanEmail(body.email);
   const name = String(body.display_name || '').trim();
   if (!email || !name) throw new HttpError(400, 'Name and email are required');
-  const institution = body.institution || 'Other';
-  const code = institution === 'SACAP' ? 'sacap-bpsych' : institution === 'Cornerstone Institute' ? 'cornerstone-bpsych' : 'generic-720';
+  const institution = 'SACAP';
+  const code = 'sacap-bpsych';
   const result = unwrap(await admin.rpc('upsert_intern', {
     p_email: email,
     p_name: name,
@@ -868,6 +880,8 @@ export async function interns(ctx, env, url, body, method) {
   }));
   const { was_existing: wasExisting, ...row } = result;
   await audit(ctx, env, 'create_or_update', 'intern', row.id, { institution }, row.id);
+  const { error: seedError } = await admin.rpc('seed_sacap_programme', { p_intern_id: row.id });
+  if (seedError) throw new HttpError(500, seedError.message);
 
   // §5 fix: sending the invite is no longer a separate manual step in a
   // different vendor dashboard — creating the placement here sends it.
@@ -1024,6 +1038,22 @@ async function caseForEncounter(admin, caseId) {
   return data;
 }
 
+async function assertInductionReady(admin, internId, actorRole, profile) {
+  if (actorRole !== 'intern') return;
+  // The new lock applies to the February 2027 intake onwards. It does not
+  // retroactively block historical pilot data.
+  if (!profile?.placement_start || profile.placement_start < '2027-02-01' || profile.induction_override) return;
+  const [itemCount, confirmedItems, confirmedDays] = await Promise.all([
+    admin.from('induction_items').select('id',{count:'exact',head:true}).eq('active',true).eq('required',true),
+    admin.from('induction_completions').select('id',{count:'exact',head:true}).eq('intern_profile_id',internId).not('intern_completed_at','is',null).not('supervisor_confirmed_at','is',null),
+    admin.from('induction_days').select('id',{count:'exact',head:true}).eq('intern_profile_id',internId).not('reflected_at','is',null).not('supervisor_confirmed_at','is',null)
+  ]);
+  if (itemCount.error || confirmedItems.error || confirmedDays.error) throw new HttpError(500, itemCount.error?.message || confirmedItems.error?.message || confirmedDays.error?.message);
+  if (!itemCount.count || confirmedItems.count < itemCount.count || confirmedDays.count < 5) {
+    throw new HttpError(403, 'Client-session logging is locked until induction and all five daily reflections are confirmed by the supervisor.');
+  }
+}
+
 async function ensureCodeAvailable(admin, internId, code, source) {
   const [caseResult, referralResult] = await Promise.all([
     admin.from('cases').select('id').eq('intern_profile_id', internId).eq('case_code', code).maybeSingle(),
@@ -1096,8 +1126,16 @@ export async function encounters(ctx, env, url, body, method) {
   const gender = body.patient_gender || 'Unknown';
   if (!GENDERS.has(gender)) throw new HttpError(400, 'Invalid gender value');
   const profile = await loadProfile(env, id);
+  await assertInductionReady(admin, id, ctx.role, profile);
   const duration = attended ? Math.max(1, num(body.duration_minutes || profile.default_session_minutes || 60)) : 0;
   if (duration > 480) throw new HttpError(400, 'Duration cannot exceed 480 minutes');
+  const hasDetailedOutcome = Boolean(body.outcome || body.detailed_session_type);
+  const detailedType = hasDetailedOutcome ? limited(body.detailed_session_type, 100, 'Detailed session type') : null;
+  const outcome = hasDetailedOutcome ? (body.outcome || (attended ? 'Attended' : 'No-show')) : null;
+  if (outcome && !new Set(['Attended','No-show','Cancelled']).has(outcome)) throw new HttpError(400, 'Choose a valid outcome');
+  const nonattendanceReason = hasDetailedOutcome && outcome !== 'Attended'
+    ? limited(body.nonattendance_reason,120,'No-show or cancellation reason',true)
+    : null;
   const theCase = body.case_id
     ? await caseForEncounter(admin, Number(body.case_id))
     : await caseFromReferral(ctx, env, admin, Number(body.referral_id || 0), { attended, sessionType: body.session_type });
@@ -1114,8 +1152,18 @@ export async function encounters(ctx, env, url, body, method) {
     p_duration: duration,
     p_created_by: ctx.user.id
   }));
+  let detailed = row;
+  if (hasDetailedOutcome) {
+    detailed = unwrap(await admin.from('encounters').update({
+      outcome, detailed_session_type: detailedType,
+      psychometric_test: limited(body.psychometric_test,100,'Psychometric test'),
+      next_step: limited(body.next_step,160,'Next step'),
+      nonattendance_reason: nonattendanceReason,
+      topic: limited(body.topic,120,'Topic'), attendance_band: limited(body.attendance_band,40,'Attendance band')
+    }).eq('id',row.id).select().single());
+  }
   await audit(ctx, env, 'create', 'encounter', row.id, { attended, duration_minutes: duration }, id);
-  return row;
+  return detailed;
 }
 
 // Daily close-out read model. It deliberately derives the figures from the
@@ -1254,6 +1302,18 @@ export async function hoursView(ctx, env, url, body, method) {
     .maybeSingle();
   if (compErr) throw new HttpError(500, compErr.message);
   if (!component || !['manual', 'manual_plus_individual_encounters'].includes(component.calculation_mode)) throw new HttpError(400, 'Choose a valid activity category');
+  const plannedActivityId = body.planned_activity_id ? Number(body.planned_activity_id) : null;
+  const programmeEventId = body.programme_event_id ? Number(body.programme_event_id) : null;
+  if (plannedActivityId) {
+    const { data: planned, error: plannedError } = await admin.from('planned_activities').select('id,intern_profile_id').eq('id', plannedActivityId).maybeSingle();
+    if (plannedError) throw new HttpError(500, plannedError.message);
+    if (!planned || planned.intern_profile_id !== id) throw new HttpError(400, 'Choose a programme activity assigned to this intern');
+  }
+  if (programmeEventId) {
+    const { data: event, error: eventError } = await admin.from('programme_events').select('id,intern_profile_id').eq('id', programmeEventId).maybeSingle();
+    if (eventError) throw new HttpError(500, eventError.message);
+    if (!event || event.intern_profile_id !== id) throw new HttpError(400, 'Choose a programme event assigned to this intern');
+  }
   const row = unwrap(await admin.from('hours').insert({
     intern_profile_id: id,
     work_date: dateValue(body.work_date, 'Work date'),
@@ -1263,9 +1323,153 @@ export async function hoursView(ctx, env, url, body, method) {
     site: limited(body.site, 120, 'Facility', true),
     service_type: activityServiceType(body.service_type),
     note: limited(body.note, 1000, 'Note'),
+    planned_activity_id: plannedActivityId,
+    programme_event_id: programmeEventId,
     created_by_identity_user_id: ctx.user.id
   }).select().single());
+  if (row.planned_activity_id) {
+    const { error: completionError } = await admin.from('planned_activities').update({ status: 'Completed' }).eq('id', row.planned_activity_id);
+    if (completionError) throw new HttpError(500, completionError.message);
+  }
+  if (row.programme_event_id) {
+    const { error: completionError } = await admin.from('programme_events').update({ status: 'Completed' }).eq('id', row.programme_event_id);
+    if (completionError) throw new HttpError(500, completionError.message);
+  }
   await audit(ctx, env, 'create', 'hours', row.id, { component_code: component.code, hours: value }, id);
+  return row;
+}
+
+export async function induction(ctx, env, url, body, method) {
+  const admin = getAdmin(env);
+  const id = Number(url.searchParams.get('intern_id') || (ctx.role === 'intern' ? ctx.profile.id : body.intern_profile_id || 0));
+  if (!id) throw new HttpError(400, 'Intern id is required');
+  await assertInternAccess(ctx, id, env);
+  if (method === 'GET') {
+    const [itemsResult, completionResult, daysResult, profileResult] = await Promise.all([
+      admin.from('induction_items').select('*').eq('active', true).order('sort_order'),
+      admin.from('induction_completions').select('*').eq('intern_profile_id', id),
+      admin.from('induction_days').select('*').eq('intern_profile_id', id).order('day_number'),
+      admin.from('profiles').select('induction_override').eq('id', id).maybeSingle()
+    ]);
+    if (itemsResult.error) throw new HttpError(500, itemsResult.error.message);
+    if (completionResult.error) throw new HttpError(500, completionResult.error.message);
+    const completed = new Map((completionResult.data || []).map(x => [x.induction_item_id, x]));
+    const items = (itemsResult.data || []).map(item => ({ ...item, completion: completed.get(item.id) || null }));
+    if (daysResult.error || profileResult.error) throw new HttpError(500, daysResult.error?.message || profileResult.error?.message);
+    const internComplete = items.filter(x => x.completion?.intern_completed_at).length;
+    const confirmed = items.filter(x => x.completion?.supervisor_confirmed_at).length;
+    const confirmedDays = (daysResult.data || []).filter(x => x.reflected_at && x.supervisor_confirmed_at).length;
+    const ready = Boolean(profileResult.data?.induction_override || (items.length && confirmed === items.length && confirmedDays === 5));
+    return { items, days: daysResult.data || [], intern_complete: internComplete, confirmed, total: items.length, percent: items.length ? Math.round(confirmed / items.length * 100) : 0, confirmed_days: confirmedDays, ready, override: Boolean(profileResult.data?.induction_override) };
+  }
+  requireMethod(method, ['PATCH']);
+  if (body.action === 'reflect') {
+    if (ctx.role !== 'intern') throw new HttpError(403, 'Only the intern can submit an induction reflection');
+    const dayNumber = Number(body.day_number || 0);
+    const feeling = String(body.feeling || '');
+    if (!Number.isInteger(dayNumber) || dayNumber < 1 || dayNumber > 5) throw new HttpError(400, 'Choose an induction day');
+    if (!new Set(['Confident','Settling in','Unsure','Overwhelmed']).has(feeling)) throw new HttpError(400, 'Choose how the day felt');
+    const row = unwrap(await admin.from('induction_days').update({ feeling, unclear_topic: limited(body.unclear_topic, 160, 'What was unclear'), question: limited(body.question, 300, 'Question'), reflected_at: new Date().toISOString(), supervisor_confirmed_at: null, supervisor_identity_user_id: null }).eq('intern_profile_id', id).eq('day_number', dayNumber).select().single());
+    await audit(ctx, env, 'reflect', 'induction_day', row.id, { day_number: dayNumber, feeling }, id);
+    return row;
+  }
+  if (body.action === 'confirm_day') {
+    requireRole(ctx, ['programme_lead','supervisor']);
+    const dayNumber = Number(body.day_number || 0);
+    const row = unwrap(await admin.from('induction_days').update({ supervisor_confirmed_at: body.confirmed === false ? null : new Date().toISOString(), supervisor_identity_user_id: body.confirmed === false ? null : ctx.user.id }).eq('intern_profile_id', id).eq('day_number', dayNumber).not('reflected_at','is',null).select().single());
+    return row;
+  }
+  if (body.action === 'override') {
+    requireRole(ctx, ['programme_lead']);
+    const override = Boolean(body.override);
+    const row = unwrap(await admin.from('profiles').update({ induction_override: override }).eq('id', id).select('id,induction_override').single());
+    await audit(ctx, env, 'override', 'induction', id, { induction_override: override }, id);
+    return row;
+  }
+  const itemId = Number(body.item_id || 0);
+  const { data: item, error: itemError } = await admin.from('induction_items').select('id').eq('id', itemId).eq('active', true).maybeSingle();
+  if (itemError) throw new HttpError(500, itemError.message);
+  if (!item) throw new HttpError(404, 'Induction item not found');
+  if (body.action === 'confirm') {
+    requireRole(ctx, ['programme_lead','supervisor']);
+    const row = unwrap(await admin.from('induction_completions').update({ supervisor_confirmed_at: body.confirmed === false ? null : new Date().toISOString(), supervisor_identity_user_id: body.confirmed === false ? null : ctx.user.id }).eq('intern_profile_id', id).eq('induction_item_id', itemId).select().single());
+    return { confirmed: Boolean(row.supervisor_confirmed_at), completion: row };
+  }
+  if (body.completed === false) {
+    const { error } = await admin.from('induction_completions').delete().eq('intern_profile_id', id).eq('induction_item_id', itemId);
+    if (error) throw new HttpError(500, error.message);
+    await audit(ctx, env, 'reopen', 'induction', itemId, {}, id);
+    return { completed: false };
+  }
+  const row = unwrap(await admin.from('induction_completions').upsert({
+    intern_profile_id: id, induction_item_id: itemId,
+    intern_completed_at: new Date().toISOString()
+  }, { onConflict: 'intern_profile_id,induction_item_id' }).select().single());
+  await audit(ctx, env, 'complete', 'induction', itemId, {}, id);
+  return { completed: true, completion: row };
+}
+
+export async function programmePlan(ctx, env, url, body, method) {
+  const admin = getAdmin(env);
+  const id = Number(url.searchParams.get('intern_id') || (ctx.role === 'intern' ? ctx.profile.id : body.intern_profile_id || 0));
+  if (!id) throw new HttpError(400, 'Intern id is required');
+  await assertInternAccess(ctx, id, env);
+  if (method === 'GET') {
+    const [planResult, profileResult, componentsResult] = await Promise.all([
+      admin.from('programme_events').select('*').eq('intern_profile_id', id).neq('status', 'Cancelled').order('event_date', { ascending: true, nullsFirst: false }).order('sort_order'),
+      admin.from('profiles').select('requirement_profile_id').eq('id', id).maybeSingle(),
+      admin.from('requirement_components').select('*').order('sort_order')
+    ]);
+    if (planResult.error || profileResult.error || componentsResult.error) throw new HttpError(500, planResult.error?.message || profileResult.error?.message || componentsResult.error?.message);
+    return { activities: (planResult.data || []).map(x => ({ ...x, activity_date: x.event_date })), components: (componentsResult.data || []).filter(x => x.requirement_profile_id === profileResult.data?.requirement_profile_id && ['manual','manual_plus_individual_encounters'].includes(x.calculation_mode)) };
+  }
+  requireRole(ctx, ['programme_lead']);
+  if (method === 'POST') {
+    const title = limited(body.title, 160, 'Programme activity', true);
+    const row = unwrap(await admin.from('programme_events').insert({
+      intern_profile_id: id, title,
+      event_type: body.event_type || 'Other',
+      event_date: body.activity_date ? dateValue(body.activity_date, 'Date') : null,
+      date_confirmed: Boolean(body.activity_date),
+      site: limited(body.site, 120, 'Site'), note: limited(body.note, 1000, 'Note'),
+      status: 'Planned', planned_hours: body.planned_hours ? num(body.planned_hours) : null,
+      component_code: limited(body.component_code, 80, 'Requirement category')
+    }).select().single());
+    await audit(ctx, env, 'create', 'programme_activity', row.id, { title }, id);
+    return row;
+  }
+  if (method === 'PATCH') {
+    const eventId = Number(body.id || 0);
+    const { data: current, error } = await admin.from('programme_events').select('*').eq('id',eventId).eq('intern_profile_id',id).maybeSingle();
+    if (error) throw new HttpError(500,error.message);
+    if (!current) throw new HttpError(404,'Programme event not found');
+    const row = unwrap(await admin.from('programme_events').update({
+      title: body.title === undefined ? current.title : limited(body.title,160,'Programme activity',true),
+      event_date: body.activity_date === undefined ? current.event_date : (body.activity_date ? dateValue(body.activity_date,'Date') : null),
+      date_confirmed: Boolean(body.activity_date), site: body.site === undefined ? current.site : limited(body.site,120,'Site'),
+      note: body.note === undefined ? current.note : limited(body.note,1000,'Note'),
+      component_code: body.component_code === undefined ? current.component_code : limited(body.component_code,80,'Requirement category'),
+      planned_hours: body.planned_hours === undefined ? current.planned_hours : (body.planned_hours ? num(body.planned_hours) : null)
+    }).eq('id',eventId).select().single());
+    return { ...row, activity_date: row.event_date };
+  }
+  if (method === 'DELETE') {
+    const eventId=Number(url.searchParams.get('id')||body.id||0);
+    const row=unwrap(await admin.from('programme_events').update({status:'Cancelled'}).eq('id',eventId).eq('intern_profile_id',id).select().single());
+    await audit(ctx,env,'cancel','programme_event',eventId,{title:row.title},id);
+    return {ok:true,cancelled_id:eventId};
+  }
+  throw new HttpError(405, 'Method not allowed');
+}
+
+export async function resources(ctx, env, url, body, method) {
+  const admin=getAdmin(env);
+  if(method==='GET') return unwrap(await admin.from('resource_handouts').select('*').order('topic'));
+  requireMethod(method,['PATCH']);
+  requireRole(ctx,['programme_lead']);
+  const id=Number(body.id||0);
+  const row=unwrap(await admin.from('resource_handouts').update({content:limited(body.content,8000,'Handout content'),updated_by_identity_user_id:ctx.user.id,updated_at:new Date().toISOString()}).eq('id',id).select().single());
+  await audit(ctx,env,'update','resource_handout',id,{topic:row.topic},ctx.profile.id);
   return row;
 }
 
@@ -1399,7 +1603,7 @@ export async function competencies(ctx, env, url, body, method) {
     return rows.map(d => {
       const { competency_progress, ...rest } = d;
       const p = (competency_progress || []).find(x => x.intern_profile_id === id);
-      return {
+      const result = {
         ...rest,
         intern_rating: p?.intern_rating ?? null,
         supervisor_rating: p?.supervisor_rating ?? null,
@@ -1407,6 +1611,12 @@ export async function competencies(ctx, env, url, body, method) {
         supervisor_comment: p?.supervisor_comment ?? null,
         history: p?.id ? (historyByProgressId[String(p.id)] || []) : []
       };
+      if (ctx.role === 'intern') {
+        result.supervisor_rating = null;
+        result.supervisor_comment = null;
+        result.history = result.history.filter(h => h.actor_role === 'intern').map(h => ({ created_at: h.created_at, intern_rating: h.intern_rating, evidence: h.evidence, actor_role: 'intern' }));
+      }
+      return result;
     });
   }
   requireMethod(method, ['POST']);
@@ -1599,6 +1809,11 @@ export async function referrals(ctx, env, url, body, method) {
       contact_attempts: attempts,
       next_action_date: body.next_action_date ? dateValue(body.next_action_date, 'Next action date') : null,
       last_update: limited(body.last_update, 1000, 'Operational update'),
+      pseudonym: limited(body.pseudonym, 60, 'Pseudonym') || `Client-${referralCode}`,
+      age_group: limited(body.age_group, 60, 'Age group'),
+      language: limited(body.language, 60, 'Language'),
+      file_number: limited(body.file_number, 60, 'File number'),
+      booked_date: body.booked_date ? dateValue(body.booked_date, 'Booked date') : null,
       update_category: limited(body.update_category, 60, 'Operational update category'),
       accepted_at: selfAllocated ? new Date().toISOString() : null,
       accepted_by_identity_user_id: selfAllocated ? ctx.user.id : null,
@@ -1623,6 +1838,8 @@ export async function referrals(ctx, env, url, body, method) {
   const nextActionDate = body.next_action_date === undefined ? current.next_action_date
     : body.next_action_date ? dateValue(body.next_action_date, 'Next action date') : null;
   const lastUpdate = body.last_update === undefined ? current.last_update : limited(body.last_update, 1000, 'Operational update');
+  const bookedDate = body.booked_date === undefined ? current.booked_date : (body.booked_date ? dateValue(body.booked_date, 'Booked date') : null);
+  const closing = String(status).startsWith('Closed');
   const updateCategory = body.update_category == null ? current.update_category : limited(body.update_category, 60, 'Operational update category');
   // Code correction (e.g. replacing a patient name entered by mistake). The
   // sync_referral_case trigger copies the new code onto the linked case. The
@@ -1647,7 +1864,9 @@ export async function referrals(ctx, env, url, body, method) {
     status,
     contact_attempts: attempts,
     next_action_date: nextActionDate,
-    last_update: lastUpdate,
+    last_update: lastUpdate, booked_date: bookedDate,
+    close_reason: closing ? limited(body.close_reason, 120, 'Closure reason', true) : null,
+    referred_on_to: closing ? limited(body.referred_on_to, 160, 'Referred on to') : null,
     update_category: updateCategory,
     updated_by_identity_user_id: ctx.user.id,
     updated_at: new Date().toISOString(),

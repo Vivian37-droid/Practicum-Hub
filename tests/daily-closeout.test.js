@@ -7,7 +7,7 @@ const router = fs.readFileSync(new URL('../functions/api/[[path]].js', import.me
 
 describe('How was today? daily close-out', () => {
   it('is available to interns and derives its summary from existing records', () => {
-    expect(app).toContain("daily: 'How was today?'");
+    expect(app).toContain("daily: 'Log my work'");
     expect(app).toContain('No duplicate capture:');
     expect(router).toContain("path === 'daily-summary'");
     expect(handlers).toContain('export async function dailySummary');
