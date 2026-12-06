@@ -41,6 +41,9 @@ export async function onRequest({ request, env }) {
     if (path === 'reports') return json(await h.reports(ctx, env, url, body, method));
     if (path === 'referrals') return json(await h.referrals(ctx, env, url, body, method), method === 'POST' ? 201 : 200);
     if (path === 'milestones') return json(await h.milestones(ctx, env, url, body, method));
+    if (path === 'induction') return json(await h.induction(ctx, env, url, body, method));
+    if (path === 'programme-plan') return json(await h.programmePlan(ctx, env, url, body, method), method === 'POST' ? 201 : 200);
+    if (path === 'resources') return json(await h.resources(ctx, env, url, body, method));
     if (path === 'pilot-context') return json(await h.pilotContext(ctx, env, url, body, method), method === 'POST' ? 201 : 200);
     if (path === 'feedback') return json(await h.feedback(ctx, env, url, body, method), method === 'POST' ? 201 : 200);
     if (path === 'audit-restore') return json(await h.restoreAudit(ctx, env, url, body, method), 201);

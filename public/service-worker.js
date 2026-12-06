@@ -1,6 +1,6 @@
-const CACHE = 'practicum-hub-shell-v1';
+const CACHE = 'practicum-hub-shell-v2';
 const SHELL = [
-  '/', '/index.html', '/styles.css', '/app.bundle.js', '/handbook-data.js',
+  '/', '/index.html', '/styles.css', '/redesign.css', '/app.bundle.js', '/handbook-data.js',
   '/manifest.webmanifest', '/practicum-hub-icon.svg',
   '/cornerstone-institute-logo.webp', '/western-cape-government-health-wellness.png'
 ];

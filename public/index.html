@@ -9,6 +9,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/practicum-hub-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/redesign.css">
 </head>
 <body>
 <a href="#authMain" class="skip-link" id="skipLink">Skip to main content</a>
@@ -18,7 +19,7 @@
   <div class="auth-intro">
     <span class="eyebrow">Stellenbosch Subdistrict</span>
     <h1>Practicum support that keeps the whole placement in view.</h1>
-    <p>One secure workspace for referrals, supervision, requirements, placement activity and the practicum handbook.</p>
+    <p>A simple daily workspace for SACAP Registered Counsellor interns.</p>
     <div class="trust-note"><b>Privacy by design</b><span>Use de-identified case and referral codes only.</span></div>
   </div>
   <div class="auth-card" id="authMain" tabindex="-1">
@@ -30,6 +31,14 @@
       <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
       <button>Sign in</button>
       <button id="forgotPassword" type="button" class="btn">Forgot password?</button>
+      <button id="showSignup" type="button" class="btn">New student registration</button>
+    </form>
+    <form id="signup" class="hidden">
+      <p><b>Register as a SACAP student</b><br>Your account will remain pending until Vivian approves it.</p>
+      <label>Full name<input id="signupName" autocomplete="name" required></label>
+      <label>Email<input id="signupEmail" type="email" autocomplete="email" required></label>
+      <label>Password<input id="signupPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+      <button>Create pending account</button><button id="cancelSignup" type="button" class="btn">Back to sign in</button>
     </form>
     <form id="setPassword" class="hidden">
       <p id="setPasswordMessage"><b>Finish setting up your account</b><br>Create a password to accept your invitation.</p>
@@ -39,7 +48,7 @@
     </form>
     <div id="authErr" class="notice danger hidden"></div>
     <div id="preview" class="preview hidden"><b>Preview mode</b><div><button data-preview="programme_lead">Supervisor</button><button data-preview="intern">Intern</button><button data-preview="management">Management</button></div></div>
-    <small>Invite-only. Never enter patient names, ID numbers, contact details, addresses or clinical narrative.</small>
+    <small>Access is approved by the supervisor. Never enter patient names, contact details, addresses or clinical narrative.</small>
   </div>
   </div>
 </section>
@@ -49,7 +58,7 @@
   <aside id="sidebar">
     <div class="sidebrand"><div class="brand">RC</div><div><b>Practicum Hub</b><small>Stellenbosch Subdistrict</small></div><button id="navClose" class="nav-close" aria-label="Close navigation menu">✕</button></div>
     <nav id="nav" aria-label="Main navigation"></nav>
-    <div class="partner-mini"><span>Programme partners</span><div><img src="https://www.sacap.edu.za/wp-content/themes/greenbox/svg/sacap.svg" alt="SACAP"><img src="https://cornerstone.ac.za/wp-content/smush-webp/2021/09/cornerstone-logo.652f4c98.png.webp" alt="Cornerstone Institute"></div></div>
+    <div class="partner-mini"><span>SACAP practicum</span><small>Stellenbosch Hospital Mental Health Services</small></div>
     <div class="foot"><div id="me"></div><button id="logout" class="link">Sign out</button></div>
   </aside>
   <main>
@@ -60,26 +69,7 @@
       <button id="quickHelp" class="help-pill">Help / I’m stuck</button>
       <button id="emergency" class="red" aria-label="Open emergency guide">⚠ Emergency</button>
     </header>
-    <div class="institution-strip" aria-label="Programme partners and encouragement">
-      <div class="institution-track">
-        <div class="institution-group">
-          <a class="institution-logo wcg-logo" href="https://www.westerncape.gov.za/" target="_blank" rel="noopener"><img src="/western-cape-government-health-wellness.png" alt="Western Cape Government Health and Wellness — For You"></a>
-          <p class="institution-quote">Small steps are still progress.</p>
-          <a class="institution-logo sacap-logo" href="https://www.sacap.edu.za/" target="_blank" rel="noopener"><img src="https://www.sacap.edu.za/wp-content/themes/greenbox/svg/sacap.svg" alt="SACAP"></a>
-          <p class="institution-quote">Growth begins with understanding.</p>
-          <a class="institution-logo cornerstone-logo" href="https://cornerstone.ac.za/" target="_blank" rel="noopener"><img src="/cornerstone-institute-logo.webp" alt="Cornerstone Institute"></a>
-          <p class="institution-quote">Compassion creates space for change.</p>
-        </div>
-        <div class="institution-group" aria-hidden="true">
-          <a class="institution-logo wcg-logo" href="https://www.westerncape.gov.za/" target="_blank" rel="noopener" tabindex="-1"><img src="/western-cape-government-health-wellness.png" alt=""></a>
-          <p class="institution-quote">Small steps are still progress.</p>
-          <a class="institution-logo sacap-logo" href="https://www.sacap.edu.za/" target="_blank" rel="noopener" tabindex="-1"><img src="https://www.sacap.edu.za/wp-content/themes/greenbox/svg/sacap.svg" alt=""></a>
-          <p class="institution-quote">Growth begins with understanding.</p>
-          <a class="institution-logo cornerstone-logo" href="https://cornerstone.ac.za/" target="_blank" rel="noopener" tabindex="-1"><img src="/cornerstone-institute-logo.webp" alt=""></a>
-          <p class="institution-quote">Compassion creates space for change.</p>
-        </div>
-      </div>
-    </div>
+    <div class="institution-strip" aria-label="Programme identity"><span>SACAP Registered Counsellor Practicum</span><small>Stellenbosch Hospital Mental Health Services</small></div>
     <section id="content" tabindex="-1"></section>
   </main>
 </div>
